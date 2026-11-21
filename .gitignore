@@ -104,3 +104,4 @@ temp/
 .claude/
 .worktrees/
 morning_start.sh
+.tasks-map
