@@ -91,11 +91,9 @@ export function useSwipeToDismiss({
       if (!engagedRef.current) {
         if (Math.abs(dx) <= Math.abs(dy)) return
         engagedRef.current = true
-        setDrag({ isDragging: true, dx })
         onSwipeStart?.()
-      } else {
-        setDrag({ isDragging: true, dx })
       }
+      setDrag({ isDragging: true, dx })
       if (Math.abs(dx) >= SWIPE_DISMISS_THRESHOLD_PX) {
         endGesture()
         onDismiss()
