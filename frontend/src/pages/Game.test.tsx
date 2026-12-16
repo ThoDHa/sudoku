@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import '@testing-library/jest-dom/vitest'
 import Game from './Game'
 import { ThemeProvider } from '../lib/ThemeContext'
 import { GameProvider } from '../lib/GameContext'
 import { BackgroundManagerProvider } from '../lib/BackgroundManagerContext'
-import { STORAGE_KEYS } from '../lib/constants'
+import { STORAGE_KEYS, SWIPE_DISMISS_THRESHOLD_PX } from '../lib/constants'
+import { installVisibleDocumentWithFakeTimers } from '../test-utils'
 import * as solverService from '../lib/solver-service'
 
 // jsdom does not implement window.matchMedia; ThemeProvider reads it to pick
@@ -324,6 +325,92 @@ describe('Game page render-test harness', () => {
       await waitFor(() => {
         expect(cellHasClass(TARGET_IDX, 'bg-cell-primary')).toBe(true)
       })
+    })
+  })
+
+  describe('hint toast dismissal affordances', () => {
+    installVisibleDocumentWithFakeTimers()
+
+    async function showHintToast() {
+      fireEvent.click(screen.getByRole('button', { name: 'Get a hint' }))
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toBeInTheDocument()
+      })
+    }
+
+    it('dismisses the toast when a swipe crosses the threshold', async () => {
+      await renderGame()
+      await showHintToast()
+
+      const toast = screen.getByRole('status')
+      fireEvent.pointerDown(toast, { clientX: 0, clientY: 0, pointerId: 1 })
+      fireEvent.pointerMove(toast, {
+        clientX: SWIPE_DISMISS_THRESHOLD_PX + 24,
+        clientY: 0,
+        pointerId: 1,
+      })
+
+      await waitFor(() => {
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      })
+    })
+
+    it('keeps an aborted swipe mounted and re-arms the clear timer to the success duration', async () => {
+      await renderGame()
+      await showHintToast()
+
+      // The hint success toast arms an INFO window (3000ms). Consume most of
+      // it, then abort a swipe: the abort must cancel that pending window and
+      // re-arm the SUCCESS duration (2000ms).
+      act(() => {
+        vi.advanceTimersByTime(1500)
+      })
+
+      const toast = screen.getByRole('status')
+      fireEvent.pointerDown(toast, { clientX: 0, clientY: 0, pointerId: 1 })
+      fireEvent.pointerMove(toast, { clientX: 30, clientY: 0, pointerId: 1 })
+      fireEvent.pointerUp(toast, { pointerId: 1 })
+
+      expect(screen.getByRole('status')).toBeInTheDocument()
+
+      // At 3100ms since the toast appeared the uncanceled original window
+      // would already have fired (3000ms); the re-armed window fires at
+      // 3500ms, so the toast must still be mounted here.
+      act(() => {
+        vi.advanceTimersByTime(1600)
+      })
+      expect(screen.getByRole('status')).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    it('dismisses the toast through the visible close control', async () => {
+      await renderGame()
+      await showHintToast()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+
+      await waitFor(() => {
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      })
+    })
+
+    it('dismisses the toast with Escape while the hint highlight survives', async () => {
+      await renderGame()
+      await showHintToast()
+      await waitFor(() => {
+        expect(cellHasClass(TARGET_IDX, 'bg-cell-primary')).toBe(true)
+      })
+
+      // The toast consumes Escape in the capture phase, so the bubble-phase
+      // deselect shortcut must not also clear the persistent hint highlight.
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(cellHasClass(TARGET_IDX, 'bg-cell-primary')).toBe(true)
     })
   })
 

@@ -200,7 +200,12 @@ export default function Header() {
 
       {/* Toast notification */}
       {toastMessage && (
-        <Toast className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 bg-foreground text-background rounded-lg shadow-lg text-sm font-medium">
+        <Toast
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 bg-foreground text-background rounded-lg shadow-lg text-sm font-medium"
+          onDismiss={() => {
+            setToastMessage(null)
+          }}
+        >
           {toastMessage}
         </Toast>
       )}

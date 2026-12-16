@@ -68,6 +68,27 @@ export const TOAST_DURATION_INFO = 3000
 export const TOAST_DURATION_ERROR = 4000
 export const TOAST_DURATION_FIX_ERROR = 2000
 export const TOAST_DURATION_STATUS = 2000
+
+/** The toast message types the Game page's validationMessage carries. */
+export type ToastType = 'success' | 'error' | 'info'
+
+const TOAST_TYPE_DURATIONS: Record<ToastType, number> = {
+  success: TOAST_DURATION_SUCCESS,
+  error: TOAST_DURATION_ERROR,
+  info: TOAST_DURATION_INFO,
+}
+
+/**
+ * Full auto-clear duration for a toast type, used when an aborted swipe
+ * re-arms the toast's clear timer (remaining-time bookkeeping does not
+ * exist, so the aborted toast gets a fresh full window).
+ *
+ * @param type - the toast message type
+ * @returns the named duration constant for that type, in milliseconds
+ */
+export function durationForToastType(type: ToastType): number {
+  return TOAST_TYPE_DURATIONS[type]
+}
 export const ERROR_FIX_RESUME_DELAY = 500 // Delay before resuming solve after error fix (shorter than toast)
 export const HISTORY_SCROLL_DELAY = 50
 export const ANIMATION_STEP_INTERVAL = 2500 // Animation step duration for technique diagrams

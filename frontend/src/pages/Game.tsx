@@ -41,7 +41,7 @@ import { useVisibilityAwareTimeout } from '../hooks/useVisibilityAwareTimeout'
 import { useToastClearTimer } from '../hooks/useToastClearTimer'
 import { useFrozenWhenHidden } from '../hooks/useFrozenWhenHidden'
 import { logger } from '../lib/logger'
-import { EXTENDED_PAUSE_DELAY, STORAGE_KEYS } from '../lib/constants'
+import { EXTENDED_PAUSE_DELAY, STORAGE_KEYS, durationForToastType } from '../lib/constants'
 import {
   getAutoSolveSpeed,
   type AutoSolveSpeed,
@@ -240,7 +240,7 @@ function GameContent() {
   // clear (validation, info, and share) goes through this one instance, so
   // scheduling a newer toast cancels the prior pending clearer and a stale timer
   // can never wipe a live toast.
-  const { scheduleToastClear } = useToastClearTimer(plainToastTimeout)
+  const { scheduleToastClear, cancelToastClear } = useToastClearTimer(plainToastTimeout)
 
   // Centralized highlight state management with atomic updates
   const {
@@ -1056,6 +1056,16 @@ function GameContent() {
                 ? 'bg-accent text-btn-active-text'
                 : 'bg-error-text text-white'
           }`}
+          onDismiss={() => {
+            cancelToastClear()
+            setValidationMessage(null)
+          }}
+          onSwipeStart={cancelToastClear}
+          onSwipeCancel={() => {
+            scheduleToastClear(durationForToastType(validationMessage.type), () => {
+              setValidationMessage(null)
+            })
+          }}
         >
           <span>{validationMessage.message}</span>
           {validationMessage.action && (
