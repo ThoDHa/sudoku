@@ -240,7 +240,7 @@ function GameContent() {
   // clear (validation, info, and share) goes through this one instance, so
   // scheduling a newer toast cancels the prior pending clearer and a stale timer
   // can never wipe a live toast.
-  const scheduleToastClear = useToastClearTimer(plainToastTimeout)
+  const { scheduleToastClear } = useToastClearTimer(plainToastTimeout)
 
   // Centralized highlight state management with atomic updates
   const {

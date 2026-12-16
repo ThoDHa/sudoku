@@ -15,24 +15,31 @@ type VisibilitySetTimeout = (callback: () => void, delay: number) => () => void
  * @param visibilitySetTimeout - the visibility-aware setTimeout to layer on
  * @returns scheduleToastClear(delay, onClear) - schedules `onClear` after
  *   `delay`, replacing any prior pending clearer
+ * @returns cancelToastClear() - cancels the still-pending clearer, if any,
+ *   without scheduling a replacement (used by manual toast dismissal so no
+ *   stale auto-clear fires afterward)
  */
 export function useToastClearTimer(visibilitySetTimeout: VisibilitySetTimeout) {
   const cancelRef = useRef<(() => void) | null>(null)
+
+  const cancelToastClear = useCallback(() => {
+    if (cancelRef.current) {
+      cancelRef.current()
+      cancelRef.current = null
+    }
+  }, [])
 
   const scheduleToastClear = useCallback(
     (delay: number, onClear: () => void) => {
       // Cancel any still-pending clearer so a stale auto-clear from an older
       // toast cannot fire and wipe the newer one.
-      if (cancelRef.current) {
-        cancelRef.current()
-        cancelRef.current = null
-      }
+      cancelToastClear()
       cancelRef.current = visibilitySetTimeout(() => {
         cancelRef.current = null
         onClear()
       }, delay)
     },
-    [visibilitySetTimeout],
+    [visibilitySetTimeout, cancelToastClear],
   )
 
   useEffect(
@@ -47,5 +54,5 @@ export function useToastClearTimer(visibilitySetTimeout: VisibilitySetTimeout) {
     /* Stryker disable next-line ArrayDeclaration: the only generated replacement is ["Stryker was here"], a constant; the cleanup captures only the stable timer ref, so any deps content is observationally identical across renders */ [],
   )
 
-  return scheduleToastClear
+  return { scheduleToastClear, cancelToastClear }
 }

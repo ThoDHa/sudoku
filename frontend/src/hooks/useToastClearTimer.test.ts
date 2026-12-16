@@ -30,11 +30,11 @@ describe('useToastClearTimer', () => {
     const clearB = vi.fn()
 
     // Toast A: scheduled to clear after 3000ms.
-    act(() => result.current(3000, clearA))
+    act(() => result.current.scheduleToastClear(3000, clearA))
 
     // Toast B arrives 500ms later, inside A's window.
     act(() => vi.advanceTimersByTime(500))
-    act(() => result.current(3000, clearB))
+    act(() => result.current.scheduleToastClear(3000, clearB))
 
     // At A's original fire time (t=3000), A must NOT have fired: it was canceled.
     act(() => vi.advanceTimersByTime(2500))
@@ -51,7 +51,7 @@ describe('useToastClearTimer', () => {
     const { result } = renderHook(() => useToastClearTimer(makeVisibilitySetTimeout()))
     const clear = vi.fn()
 
-    act(() => result.current(2000, clear))
+    act(() => result.current.scheduleToastClear(2000, clear))
 
     act(() => vi.advanceTimersByTime(1999))
     expect(clear).not.toHaveBeenCalled()
@@ -65,12 +65,12 @@ describe('useToastClearTimer', () => {
     const clearA = vi.fn()
     const clearB = vi.fn()
 
-    act(() => result.current(1000, clearA))
+    act(() => result.current.scheduleToastClear(1000, clearA))
     act(() => vi.advanceTimersByTime(1000))
     expect(clearA).toHaveBeenCalledTimes(1)
 
     // No pending clearer; scheduling again must not throw and must fire normally.
-    act(() => result.current(1000, clearB))
+    act(() => result.current.scheduleToastClear(1000, clearB))
     act(() => vi.advanceTimersByTime(1000))
     expect(clearB).toHaveBeenCalledTimes(1)
   })
@@ -79,13 +79,51 @@ describe('useToastClearTimer', () => {
     const { result, unmount } = renderHook(() => useToastClearTimer(makeVisibilitySetTimeout()))
     const clear = vi.fn()
 
-    act(() => result.current(1000, clear))
+    act(() => result.current.scheduleToastClear(1000, clear))
     unmount()
 
     act(() => vi.advanceTimersByTime(2000))
     expect(clear).not.toHaveBeenCalled()
   })
+
+  describe('cancelToastClear', () => {
+    it('cancels the pending clearer so advancing past the original delay fires nothing', () => {
+      const { result } = renderHook(() => useToastClearTimer(makeVisibilitySetTimeout()))
+      const clear = vi.fn()
+
+      act(() => result.current.scheduleToastClear(1000, clear))
+      act(() => result.current.cancelToastClear())
+
+      act(() => vi.advanceTimersByTime(2000))
+      expect(clear).not.toHaveBeenCalled()
+    })
+
+    it('arms a fresh timer when scheduling after a cancel', () => {
+      const { result } = renderHook(() => useToastClearTimer(makeVisibilitySetTimeout()))
+      const clearA = vi.fn()
+      const clearB = vi.fn()
+
+      act(() => result.current.scheduleToastClear(1000, clearA))
+      act(() => result.current.cancelToastClear())
+      act(() => result.current.scheduleToastClear(1000, clearB))
+
+      // A's original fire time: canceled, must stay silent.
+      act(() => vi.advanceTimersByTime(1000))
+      expect(clearA).not.toHaveBeenCalled()
+
+      // B fires on its own full window.
+      act(() => vi.advanceTimersByTime(1000))
+      expect(clearB).toHaveBeenCalledTimes(1)
+    })
+
+    it('is a no-op when no clearer is pending', () => {
+      const { result } = renderHook(() => useToastClearTimer(makeVisibilitySetTimeout()))
+
+      expect(() => act(() => result.current.cancelToastClear())).not.toThrow()
+    })
+  })
 })
+
 // =============================================================================
 // Mutation-killing tests added for cluster F4 retry (iteration 2).
 // =============================================================================
@@ -100,7 +138,7 @@ describe('mutation-killing: scheduleToastClear uses the latest visibilitySetTime
 
     rerender({ vst: visibilitySetTimeout2 })
     act(() => {
-      result.current(1000, () => undefined)
+      result.current.scheduleToastClear(1000, () => undefined)
     })
 
     // Original deps [visibilitySetTimeout] captured the second. The [] mutant
