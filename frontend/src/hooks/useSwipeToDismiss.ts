@@ -6,9 +6,9 @@ export interface UseSwipeToDismissOptions {
   /** Called the moment a horizontal move reaches the dismiss threshold. */
   onDismiss: () => void
   /** Called when the gesture first engages (horizontal movement dominates). */
-  onSwipeStart?: () => void
+  onSwipeStart?: (() => void) | undefined
   /** Called when an engaged gesture ends below the threshold (snap-back). */
-  onSwipeCancel?: () => void
+  onSwipeCancel?: (() => void) | undefined
 }
 
 interface SwipeDragState {
