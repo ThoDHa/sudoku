@@ -121,6 +121,11 @@ export const MAX_MOVE_HISTORY = 500 // Maximum moves to keep in history (prevent
 // =============================================================================
 export const MAX_HISTORY_BADGE_COUNT = 99
 
+// Horizontal swipe distance (px) past which a dismissible toast dismisses, in
+// either direction. Roughly a third of the 336px toast on a Pixel 5 viewport:
+// above tap jitter, within short-flick range.
+export const SWIPE_DISMISS_THRESHOLD_PX = 56
+
 // =============================================================================
 // DIFFICULTIES & TIERS
 // =============================================================================
