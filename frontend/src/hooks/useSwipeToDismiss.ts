@@ -21,6 +21,7 @@ export interface SwipeToDismissPointerHandlers {
   onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void
   onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void
   onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => void
+  onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => void
 }
 
 export interface SwipeToDismissResult {
@@ -34,10 +35,17 @@ const RESTING_DRAG: SwipeDragState = { isDragging: false, dx: 0 }
  * Horizontal swipe-to-dismiss gesture over raw pointer events, following the
  * Board.tsx multi-select drag precedent (no gesture library).
  *
- * State machine: pointerdown records the origin and (guarded) captures the
- * pointer so a swipe exiting the element still delivers pointerup. The
- * gesture engages on the first horizontal-dominant move (|dx| > |dy|) and
- * stays engaged for the pointer's lifetime; vertical-dominant moves are left
+ * State machine: pointerdown records the origin. The gesture engages on the
+ * first horizontal-dominant move (|dx| > |dy|); the pointer is captured at
+ * engagement, never on pointerdown, so taps stay uncaptured and clicks on
+ * child controls (the close control, an action button) land on their real
+ * targets instead of being retargeted to the gesture surface, while a swipe
+ * exiting the element still delivers pointermove and pointerup. A pointer
+ * that leaves the surface before engaging cannot deliver its pointerup, so
+ * pointerleave ends the gesture and the stale origin cannot turn a later
+ * buttonless hover into a drag. Engaged gestures hold the capture, which
+ * suppresses leave until release, when the gesture has already ended.
+ * Vertical-dominant moves are left
  * to the browser's pan-y scrolling. Once engaged, every move reports the
  * horizontal displacement through `drag`, and crossing
  * SWIPE_DISMISS_THRESHOLD_PX in either direction dismisses immediately
@@ -77,9 +85,6 @@ export function useSwipeToDismiss({
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     originRef.current = { x: event.clientX, y: event.clientY }
     engagedRef.current = false
-    // jsdom implements neither setPointerCapture nor full PointerEvent
-    // semantics; the optional chain keeps the no-capture path graceful.
-    event.currentTarget.setPointerCapture?.(event.pointerId)
   }, [])
 
   const handlePointerMove = useCallback(
@@ -91,6 +96,12 @@ export function useSwipeToDismiss({
       if (!engagedRef.current) {
         if (Math.abs(dx) <= Math.abs(dy)) return
         engagedRef.current = true
+        // Captured at engagement, not pointerdown: a pointerdown-time capture
+        // makes browsers retarget the subsequent click to this element, so
+        // clicks on child controls (close, action button) never fire. jsdom
+        // implements neither capture nor retargeting; the optional chain
+        // keeps its no-capture path graceful.
+        event.currentTarget.setPointerCapture?.(event.pointerId)
         onSwipeStart?.()
       }
       setDrag({ isDragging: true, dx })
@@ -108,6 +119,10 @@ export function useSwipeToDismiss({
 
   const handlePointerCancel = handlePointerUp
 
+  const handlePointerLeave = useCallback(() => {
+    endGesture()
+  }, [endGesture])
+
   return {
     drag,
     pointerHandlers: {
@@ -115,6 +130,7 @@ export function useSwipeToDismiss({
       onPointerMove: handlePointerMove,
       onPointerUp: handlePointerUp,
       onPointerCancel: handlePointerCancel,
+      onPointerLeave: handlePointerLeave,
     },
   }
 }

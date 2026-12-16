@@ -29,7 +29,8 @@ function renderSwipeHost(options: UseSwipeToDismissOptions) {
     fireEvent.pointerMove(host, { clientX, clientY, pointerId: 1 })
   const pointerUp = () => fireEvent.pointerUp(host, { pointerId: 1 })
   const pointerCancel = () => fireEvent.pointerCancel(host, { pointerId: 1 })
-  return { hook, host, drag, pointerDown, pointerMove, pointerUp, pointerCancel }
+  const pointerLeave = () => fireEvent.pointerLeave(host)
+  return { hook, host, drag, pointerDown, pointerMove, pointerUp, pointerCancel, pointerLeave }
 }
 
 describe('useSwipeToDismiss', () => {
@@ -220,12 +221,69 @@ describe('useSwipeToDismiss', () => {
     expect(drag()).toEqual({ isDragging: false, dx: 0 })
   })
 
-  it('captures the pointer through the optional-chained setPointerCapture guard', () => {
-    const { host, pointerDown } = renderSwipeHost({ onDismiss: vi.fn() })
+  it('ends an unengaged gesture when the pointer leaves, keeping later hover moves inert', () => {
+    const onDismiss = vi.fn()
+    const onSwipeStart = vi.fn()
+    const onSwipeCancel = vi.fn()
+    const { drag, pointerDown, pointerLeave, pointerMove } = renderSwipeHost({
+      onDismiss,
+      onSwipeStart,
+      onSwipeCancel,
+    })
+
+    // A mouse press that exits pre-engagement delivers its pointerup
+    // elsewhere; without this teardown a buttonless hover would compute its
+    // displacement against the stale origin and drag the toast.
+    pointerDown(0, 0)
+    act(() => pointerLeave())
+    act(() => pointerMove(40, 0))
+
+    expect(onSwipeStart).not.toHaveBeenCalled()
+    expect(onDismiss).not.toHaveBeenCalled()
+    expect(onSwipeCancel).not.toHaveBeenCalled()
+    expect(drag()).toEqual({ isDragging: false, dx: 0 })
+  })
+
+  it('does not capture on a bare pointerdown and captures when the swipe engages', () => {
+    const { host, pointerDown, pointerMove } = renderSwipeHost({ onDismiss: vi.fn() })
+    const capture = vi.fn()
+    host.setPointerCapture = capture
+
+    // An uncaptured tap: the click that follows pointerdown must land on its
+    // real target, so no capture may happen before the gesture engages.
+    pointerDown(0, 0)
+    expect(capture).not.toHaveBeenCalled()
+
+    act(() => pointerMove(30, 0))
+    expect(capture).toHaveBeenCalledTimes(1)
+    expect(capture).toHaveBeenCalledWith(1)
+  })
+
+  it('never captures when the gesture stays vertical-dominant', () => {
+    const { host, pointerDown, pointerMove, pointerUp } = renderSwipeHost({ onDismiss: vi.fn() })
     const capture = vi.fn()
     host.setPointerCapture = capture
 
     pointerDown(0, 0)
-    expect(capture).toHaveBeenCalledWith(1)
+    act(() => pointerMove(2, 40))
+    expect(capture).not.toHaveBeenCalled()
+
+    act(() => pointerUp())
+    expect(capture).not.toHaveBeenCalled()
+  })
+
+  it('captures at engagement and dismisses on the threshold-crossing swipe', () => {
+    const onDismiss = vi.fn()
+    const { host, pointerDown, pointerMove } = renderSwipeHost({ onDismiss })
+    const capture = vi.fn()
+    host.setPointerCapture = capture
+
+    pointerDown(0, 0)
+    act(() => pointerMove(30, 0))
+    expect(capture).toHaveBeenCalledTimes(1)
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    act(() => pointerMove(SWIPE_DISMISS_THRESHOLD_PX, 0))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 })

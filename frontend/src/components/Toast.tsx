@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { type ReactNode } from 'react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
 import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss'
+import { hasOpenDialogs } from '../hooks/useDialog'
 
 interface ToastProps {
   children: ReactNode
@@ -39,11 +40,14 @@ export function Toast({
 
   // Capture phase so Escape is consumed before the bubble-phase document
   // handlers (the deselect shortcut, menus, dialogs) act on it: dismissing
-  // the toast must not also wipe the hint highlight underneath it.
+  // the toast must not also wipe the hint highlight underneath it. A dialog
+  // layer sits above the toast, though, and owns the key: decline there so
+  // the visible dialog closes before an invisible toast does.
   useEffect(() => {
     if (!onDismiss) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
+      if (hasOpenDialogs()) return
       event.stopPropagation()
       event.preventDefault()
       onDismiss()

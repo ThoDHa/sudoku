@@ -1,6 +1,14 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { Toast } from './Toast'
+import { useDialog } from '../hooks/useDialog'
+
+/** Mounts a real useDialog panel so the module-level dialog stack registers
+ * an open modal layer, as Menu's embedded dialogs do in the app. */
+function DialogHarness({ onClose }: { onClose: () => void }) {
+  const dialog = useDialog({ open: true, onClose })
+  return <div {...dialog}>dialog</div>
+}
 
 describe('Toast live-region semantics', () => {
   it('defaults to role=status with aria-live=polite', () => {
@@ -114,6 +122,53 @@ describe('Toast dismissal affordances', () => {
     fireEvent.keyDown(document.body, { key: 'Enter' })
 
     expect(onDismiss).not.toHaveBeenCalled()
+  })
+
+  it('leaves taps uncaptured so clicks land on the close control and child buttons', () => {
+    const onDismiss = vi.fn()
+    const actionClick = vi.fn()
+    render(
+      <Toast onDismiss={onDismiss}>
+        saved
+        <button type="button" onClick={actionClick}>
+          Learn more
+        </button>
+      </Toast>,
+    )
+    const toast = screen.getByRole('status')
+
+    // A tap: pointerdown with no engaged move. Capturing here would make a
+    // real browser retarget the clicks below to the toast root.
+    fireEvent.pointerDown(toast, { clientX: 0, clientY: 0, pointerId: 1 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Learn more' }))
+    expect(actionClick).toHaveBeenCalledTimes(1)
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('defers Escape to an open dialog layer and lets the dialog consume the key', () => {
+    const onDismiss = vi.fn()
+    const dialogClose = vi.fn()
+    const deselectShortcut = vi.fn()
+    document.addEventListener('keydown', deselectShortcut)
+    render(
+      <>
+        <Toast onDismiss={onDismiss}>saved</Toast>
+        <DialogHarness onClose={dialogClose} />
+      </>,
+    )
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    expect(onDismiss).not.toHaveBeenCalled()
+    expect(dialogClose).toHaveBeenCalledTimes(1)
+    // The key was not consumed: bubble-phase document handlers still ran.
+    expect(deselectShortcut).toHaveBeenCalledTimes(1)
+
+    document.removeEventListener('keydown', deselectShortcut)
   })
 
   it('renders no close control and no gesture handling without onDismiss', () => {

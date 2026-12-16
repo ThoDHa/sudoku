@@ -19,6 +19,13 @@ function isTopmost(panel: HTMLElement): boolean {
   return openDialogs[openDialogs.length - 1] === panel
 }
 
+/** Whether any dialog layer is currently open. Higher document-level layers
+ * (the toast's capture-phase Escape handler) consult this to defer the key
+ * to the modal stack instead of consuming it first. */
+export function hasOpenDialogs(): boolean {
+  return openDialogs.length > 0
+}
+
 function getFocusable(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
 }
