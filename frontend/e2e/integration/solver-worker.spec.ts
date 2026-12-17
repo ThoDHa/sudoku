@@ -72,6 +72,39 @@ test.describe('Solver worker mode', () => {
     expect(mainThreadApi).toBe('undefined')
   })
 
+  test('boots the worker without raising the vite error overlay', async ({ page }) => {
+    // The dev-mode regression this pins: wasm.worker's loadGoRuntime issuing a
+    // ?import request for the public-dir asset, which vite 500s and pushes to
+    // the main window as a fullscreen <vite-error-overlay>. The worker still
+    // reaches readiness through its fetch fallback, so readiness alone cannot
+    // catch it; overlay absence after readiness is the assertion.
+    const wasmRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('wasm_exec.js')) wasmRequests.push(request.url())
+    })
+
+    const workerPromise = page.waitForEvent('worker', { timeout: WORKER_BUDGET_MS })
+
+    await page.goto(gameRoute('/12345'))
+
+    const worker = await workerPromise
+    await expect
+      .poll(
+        () => worker.evaluate(() => typeof (globalThis as { SudokuWasm?: unknown }).SudokuWasm),
+        {
+          timeout: WORKER_BUDGET_MS,
+        },
+      )
+      .toBe('object')
+
+    await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+    // Secondary carrier: the doomed request itself. Worker-request attribution
+    // to page events is what makes this assertable; when a regression fires,
+    // the collector must see the ?import URL on a dev run for it to carry
+    // proof, which the red run of this pin verifies.
+    expect(wasmRequests.some((url) => url.includes('?import'))).toBe(false)
+  })
+
   test('falls back to the main thread when workers are unavailable', async ({ page }) => {
     // The negative control. Without it the assertions above could pass on a
     // build where the worker path is dead but something else defines the global.

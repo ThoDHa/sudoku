@@ -19,7 +19,9 @@ describe('loadGoRuntime', () => {
     vi.restoreAllMocks()
   })
 
-  it('executes the ES module at the given URL', async () => {
+  it('executes the ES module at the given URL outside dev', async () => {
+    vi.stubEnv('DEV', false)
+
     await loadGoRuntime(dataModuleUrl)
 
     expect(globalThis[FIXTURE_MARKER as keyof typeof globalThis]).toBe(true)
@@ -31,7 +33,23 @@ describe('loadGoRuntime', () => {
     await expect(loadGoRuntime(rejectingModuleUrl)).rejects.toThrow('boot failed')
   })
 
-  it('falls back to a plainly fetched copy in dev when the import fails', async () => {
+  it('takes the fetch+blob path in dev without attempting the direct import', async () => {
+    // Vitest defaults DEV to true; the stub pins the arm selection so the
+    // assertion observes the branch, not ambient config.
+    vi.stubEnv('DEV', true)
+
+    // The discriminating proof of dev-first: the data: module would succeed
+    // as a direct import (and set the fixture marker), so the rejection with
+    // the blob arm's message is what shows the direct import never ran. Node
+    // serves data: fetches but cannot import blob: URLs, making the blob arm
+    // the observable end of the dev path here.
+    await expect(loadGoRuntime(dataModuleUrl)).rejects.toThrow(
+      'Failed to import wasm_exec.js as a blob module',
+    )
+    expect(globalThis[FIXTURE_MARKER as keyof typeof globalThis]).toBeUndefined()
+  })
+
+  it('fetches the URL plainly in dev and blob-imports the fetched copy', async () => {
     vi.stubEnv('DEV', true)
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(`globalThis.${FIXTURE_MARKER} = true`, {
@@ -41,9 +59,9 @@ describe('loadGoRuntime', () => {
     )
 
     // Node's ESM loader cannot import the http: URL (nor a blob: URL, which
-    // only browsers resolve), so both import attempts fail here; the assertable
-    // contract is that the fallback fetched the same URL, which is the step
-    // the browser then blob-imports.
+    // only browsers resolve), so the blob import fails here; the assertable
+    // contract is that dev fetched the same URL plainly, the step the browser
+    // then blob-imports.
     await expect(loadGoRuntime('http://localhost:5173/wasm_exec.js')).rejects.toThrow()
 
     expect(fetchSpy).toHaveBeenCalledWith('http://localhost:5173/wasm_exec.js')
