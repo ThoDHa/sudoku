@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { Toast } from './Toast'
@@ -216,5 +217,103 @@ describe('Toast dismissal affordances', () => {
     fireEvent.pointerDown(toast, { clientX: 0, clientY: 0, pointerId: 1 })
     fireEvent.pointerMove(toast, { clientX: 200, clientY: 0, pointerId: 1 })
     expect(toast.style.translate).toBe('')
+  })
+})
+
+describe('Toast Escape coordination across multiple dismissible layers', () => {
+  /** Host like Game/Header: each dismissal unmounts its toast, popping the
+   * coordinator entry, so the previous layer becomes the top. */
+  function DualToastHarness({ onDismiss }: { onDismiss: (id: string) => void }) {
+    const [toasts, setToasts] = useState(['older', 'newer'])
+    return (
+      <>
+        {toasts.map((id) => (
+          <Toast
+            key={id}
+            onDismiss={() => {
+              onDismiss(id)
+              setToasts((prev) => prev.filter((t) => t !== id))
+            }}
+          >
+            {id}
+          </Toast>
+        ))}
+      </>
+    )
+  }
+
+  it('dismisses only the most recently mounted toast per Escape press and suppresses bubble-phase handlers', () => {
+    const onDismiss = vi.fn()
+    const deselectShortcut = vi.fn()
+    document.addEventListener('keydown', deselectShortcut)
+    render(<DualToastHarness onDismiss={onDismiss} />)
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(onDismiss).toHaveBeenCalledWith('newer')
+    expect(onDismiss).not.toHaveBeenCalledWith('older')
+    // The dismissal unmounted the newest layer; the older one remains.
+    expect(screen.queryByText('newer')).not.toBeInTheDocument()
+    expect(screen.getByText('older')).toBeInTheDocument()
+    // The key was consumed by the coordinator: no bubble-phase handler ran.
+    expect(deselectShortcut).not.toHaveBeenCalled()
+
+    // The second press reaches the remaining (now topmost) instance.
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(onDismiss).toHaveBeenCalledWith('older')
+    expect(screen.queryByText('older')).not.toBeInTheDocument()
+
+    document.removeEventListener('keydown', deselectShortcut)
+  })
+
+  it('gives a freshly mounted toast the top after older toasts unmount: no leaked stack entries', () => {
+    const firstDismiss = vi.fn()
+    const first = render(<Toast onDismiss={firstDismiss}>first</Toast>)
+    first.unmount()
+
+    const secondDismiss = vi.fn()
+    render(<Toast onDismiss={secondDismiss}>second</Toast>)
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    expect(secondDismiss).toHaveBeenCalledTimes(1)
+    expect(firstDismiss).not.toHaveBeenCalled()
+  })
+
+  it('keeps the non-top toast close control and swipe affordances working directly', () => {
+    const dismissOlder = vi.fn()
+    const dismissNewer = vi.fn()
+    render(
+      <>
+        <Toast onDismiss={dismissOlder}>older</Toast>
+        <Toast onDismiss={dismissNewer}>newer</Toast>
+      </>,
+    )
+
+    // The coordinator gates only the document Escape listener; pointer and
+    // click affordances bypass it, so the older layer stays dismissible by
+    // direct interaction.
+    const olderToast = screen.getByText('older').closest('div')!
+    fireEvent.pointerDown(olderToast, { clientX: 0, clientY: 0, pointerId: 1 })
+    fireEvent.pointerMove(olderToast, { clientX: 80, clientY: 0, pointerId: 1 })
+    expect(dismissOlder).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByText('newer').closest('div')!.querySelector('button')!)
+    expect(dismissNewer).toHaveBeenCalledTimes(1)
+  })
+
+  it('defers Escape to an open dialog layer even with two toasts mounted', () => {
+    const onDismiss = vi.fn()
+    const dialogClose = vi.fn()
+    render(
+      <>
+        <DualToastHarness onDismiss={onDismiss} />
+        <DialogHarness onClose={dialogClose} />
+      </>,
+    )
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    expect(dialogClose).toHaveBeenCalledTimes(1)
+    expect(onDismiss).not.toHaveBeenCalled()
   })
 })
