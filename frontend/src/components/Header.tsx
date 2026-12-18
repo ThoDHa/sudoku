@@ -7,6 +7,7 @@ import { getHomepageMode, setHomepageMode, type HomepageMode } from '../lib/pref
 import { buildDebugInfo, formatDebugJson } from '../lib/debugInfo'
 import Menu from './Menu'
 import { Toast } from './Toast'
+import { useToastClearTimer } from '../hooks/useToastClearTimer'
 import { copyToClipboard, COPY_TOAST_DURATION } from '../lib/clipboard'
 
 function MenuIcon({ className = 'h-5 w-5' }: { className?: string }) {
@@ -27,12 +28,26 @@ const NAV_LINK_INACTIVE = 'text-foreground-muted hover:text-foreground'
 const navLinkClass = (active: boolean) =>
   `px-3 py-1.5 rounded text-sm font-medium transition-colors ${active ? NAV_LINK_ACTIVE : NAV_LINK_INACTIVE}`
 
+// A plain (non-visibility-aware) timeout: fires after its delay even if the tab
+// was hidden mid-countdown. The visibility-aware timer cancels on hide and never
+// re-arms, so toast-clearing uses this plain timeout to guarantee the clearer fires.
+const plainToastTimeout = (cb: () => void, delay: number): (() => void) => {
+  const id = window.setTimeout(cb, delay)
+  return () => {
+    window.clearTimeout(id)
+  }
+}
+
 export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [modeDropdownOpen, setModeDropdownOpen] = useState(false)
   const modeDropdownRef = useRef<HTMLDivElement>(null)
   const [homepageModeState, setHomepageModeState] = useState<HomepageMode>(getHomepageMode)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
+  // Single replaceable toast-clear timer over the copy-debug toast: a second
+  // copy replaces the pending clearer, manual dismissal cancels it, and
+  // unmount cancels it, so no stale auto-clear wipes a newer toast.
+  const { scheduleToastClear, cancelToastClear } = useToastClearTimer(plainToastTimeout)
   const {
     colorTheme,
     setColorTheme,
@@ -77,11 +92,11 @@ export default function Header() {
     const success = await copyToClipboard(debugJson)
     if (success) {
       setToastMessage('Debug info copied!')
-      setTimeout(() => {
+      scheduleToastClear(COPY_TOAST_DURATION, () => {
         setToastMessage(null)
-      }, COPY_TOAST_DURATION)
+      })
     }
-  }, [location.pathname, colorTheme, mode, homepageModeState])
+  }, [location.pathname, colorTheme, mode, homepageModeState, scheduleToastClear])
 
   // Feature request handler
   const handleFeatureRequest = useCallback(() => {
@@ -203,7 +218,14 @@ export default function Header() {
         <Toast
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 bg-foreground text-background rounded-lg shadow-lg text-sm font-medium"
           onDismiss={() => {
+            cancelToastClear()
             setToastMessage(null)
+          }}
+          onSwipeStart={cancelToastClear}
+          onSwipeCancel={() => {
+            scheduleToastClear(COPY_TOAST_DURATION, () => {
+              setToastMessage(null)
+            })
           }}
         >
           {toastMessage}
