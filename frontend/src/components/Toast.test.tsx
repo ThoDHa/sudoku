@@ -149,6 +149,40 @@ describe('Toast dismissal affordances', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a drifted tap a tap: sub-floor drift clicks its controls with no drag visuals', () => {
+    const onDismiss = vi.fn()
+    const onSwipeStart = vi.fn()
+    const onSwipeCancel = vi.fn()
+    const actionClick = vi.fn()
+    render(
+      <Toast onDismiss={onDismiss} onSwipeStart={onSwipeStart} onSwipeCancel={onSwipeCancel}>
+        saved
+        <button type="button" onClick={actionClick}>
+          Learn more
+        </button>
+      </Toast>,
+    )
+    const toast = screen.getByRole('status')
+
+    // A tap drifting 3px horizontally stays below the engagement floor: no
+    // drag visuals, no swipe callbacks, and its clicks reach the pressed
+    // controls rather than being retargeted to the toast root.
+    fireEvent.pointerDown(toast, { clientX: 0, clientY: 0, pointerId: 1 })
+    fireEvent.pointerMove(toast, { clientX: 3, clientY: 0, pointerId: 1 })
+    fireEvent.pointerUp(toast, { pointerId: 1 })
+
+    expect(toast.style.translate).toBe('')
+    expect(onSwipeStart).not.toHaveBeenCalled()
+    expect(onSwipeCancel).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Learn more' }))
+    expect(actionClick).toHaveBeenCalledTimes(1)
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
   it('defers Escape to an open dialog layer and lets the dialog consume the key', () => {
     const onDismiss = vi.fn()
     const dialogClose = vi.fn()

@@ -3,7 +3,7 @@ import { act, renderHook, fireEvent, render, screen } from '@testing-library/rea
 import { describe, it, expect, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { useSwipeToDismiss } from './useSwipeToDismiss'
-import { SWIPE_DISMISS_THRESHOLD_PX } from '../lib/constants'
+import { ENGAGE_SLOP_PX, SWIPE_DISMISS_THRESHOLD_PX } from '../lib/constants'
 import type { UseSwipeToDismissOptions } from './useSwipeToDismiss'
 
 /**
@@ -285,5 +285,108 @@ describe('useSwipeToDismiss', () => {
 
     act(() => pointerMove(SWIPE_DISMISS_THRESHOLD_PX, 0))
     expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('never engages a sub-floor horizontal drift and leaves the tap uncaptured', () => {
+    const onDismiss = vi.fn()
+    const onSwipeStart = vi.fn()
+    const onSwipeCancel = vi.fn()
+    const { host, drag, pointerDown, pointerMove, pointerUp } = renderSwipeHost({
+      onDismiss,
+      onSwipeStart,
+      onSwipeCancel,
+    })
+    const capture = vi.fn()
+    host.setPointerCapture = capture
+
+    // Touch tap jitter drifts a few pixels horizontally; the drift must stay
+    // an ordinary tap: no engagement, no capture, so the click that follows
+    // lands on the control it pressed instead of the gesture surface.
+    pointerDown(0, 0)
+    act(() => pointerMove(ENGAGE_SLOP_PX - 1, 0))
+    act(() => pointerUp())
+
+    expect(drag()).toEqual({ isDragging: false, dx: 0 })
+    expect(onSwipeStart).not.toHaveBeenCalled()
+    expect(onSwipeCancel).not.toHaveBeenCalled()
+    expect(onDismiss).not.toHaveBeenCalled()
+    expect(capture).not.toHaveBeenCalled()
+  })
+
+  it('pins the engagement floor boundary (8 engages with dx 8, 7 does not)', () => {
+    const onSwipeStart = vi.fn()
+    const { host, drag, pointerDown, pointerMove } = renderSwipeHost({
+      onDismiss: vi.fn(),
+      onSwipeStart,
+    })
+    const capture = vi.fn()
+    host.setPointerCapture = capture
+
+    pointerDown(0, 0)
+    act(() => pointerMove(ENGAGE_SLOP_PX - 1, 0))
+    expect(drag()).toEqual({ isDragging: false, dx: 0 })
+    expect(onSwipeStart).not.toHaveBeenCalled()
+    expect(capture).not.toHaveBeenCalled()
+
+    act(() => pointerMove(ENGAGE_SLOP_PX, 0))
+    expect(drag()).toEqual({ isDragging: true, dx: ENGAGE_SLOP_PX })
+    expect(onSwipeStart).toHaveBeenCalledTimes(1)
+    expect(capture).toHaveBeenCalledTimes(1)
+    expect(capture).toHaveBeenCalledWith(1)
+  })
+
+  it('pins the engagement floor in the negative direction (-8 engages)', () => {
+    const onSwipeStart = vi.fn()
+    const { drag, pointerDown, pointerMove } = renderSwipeHost({
+      onDismiss: vi.fn(),
+      onSwipeStart,
+    })
+
+    pointerDown(0, 0)
+    act(() => pointerMove(-ENGAGE_SLOP_PX, 0))
+    expect(drag()).toEqual({ isDragging: true, dx: -ENGAGE_SLOP_PX })
+    expect(onSwipeStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('engages only on the move whose cumulative displacement crosses the floor and reports the full displacement', () => {
+    const onSwipeStart = vi.fn()
+    const { drag, pointerDown, pointerMove } = renderSwipeHost({
+      onDismiss: vi.fn(),
+      onSwipeStart,
+    })
+
+    // Per-move deltas 3, 2, 4 each sit below the floor; the floor reads the
+    // cumulative displacement from the pointerdown origin, so the third
+    // move crosses it and drag.dx reports the full 9, not the 4px delta.
+    pointerDown(0, 0)
+    act(() => pointerMove(3, 0))
+    act(() => pointerMove(5, 0))
+    expect(drag()).toEqual({ isDragging: false, dx: 0 })
+    expect(onSwipeStart).not.toHaveBeenCalled()
+
+    act(() => pointerMove(9, 0))
+    expect(drag()).toEqual({ isDragging: true, dx: 9 })
+    expect(onSwipeStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('never engages a vertical-dominant move even when its horizontal component passes the floor', () => {
+    const onSwipeStart = vi.fn()
+    const onSwipeCancel = vi.fn()
+    const { host, drag, pointerDown, pointerMove, pointerUp } = renderSwipeHost({
+      onDismiss: vi.fn(),
+      onSwipeStart,
+      onSwipeCancel,
+    })
+    const capture = vi.fn()
+    host.setPointerCapture = capture
+
+    pointerDown(0, 0)
+    act(() => pointerMove(30, 80))
+    expect(drag()).toEqual({ isDragging: false, dx: 0 })
+    expect(onSwipeStart).not.toHaveBeenCalled()
+    expect(capture).not.toHaveBeenCalled()
+
+    act(() => pointerUp())
+    expect(onSwipeCancel).not.toHaveBeenCalled()
   })
 })

@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { SWIPE_DISMISS_THRESHOLD_PX } from '../lib/constants'
+import { ENGAGE_SLOP_PX, SWIPE_DISMISS_THRESHOLD_PX } from '../lib/constants'
 
 export interface UseSwipeToDismissOptions {
   /** Called the moment a horizontal move reaches the dismiss threshold. */
@@ -36,7 +36,10 @@ const RESTING_DRAG: SwipeDragState = { isDragging: false, dx: 0 }
  * Board.tsx multi-select drag precedent (no gesture library).
  *
  * State machine: pointerdown records the origin. The gesture engages on the
- * first horizontal-dominant move (|dx| > |dy|); the pointer is captured at
+ * first horizontal-dominant move (|dx| > |dy|) whose cumulative |dx| from
+ * the origin reaches ENGAGE_SLOP_PX; horizontal-dominant drift below that
+ * floor stays an ordinary uncaptured tap so its click lands on the control
+ * it pressed. The pointer is captured at
  * engagement, never on pointerdown, so taps stay uncaptured and clicks on
  * child controls (the close control, an action button) land on their real
  * targets instead of being retargeted to the gesture surface, while a swipe
@@ -95,6 +98,7 @@ export function useSwipeToDismiss({
       const dy = event.clientY - origin.y
       if (!engagedRef.current) {
         if (Math.abs(dx) <= Math.abs(dy)) return
+        if (Math.abs(dx) < ENGAGE_SLOP_PX) return
         engagedRef.current = true
         // Captured at engagement, not pointerdown: a pointerdown-time capture
         // makes browsers retarget the subsequent click to this element, so

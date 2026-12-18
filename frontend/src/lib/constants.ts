@@ -147,6 +147,13 @@ export const MAX_HISTORY_BADGE_COUNT = 99
 // above tap jitter, within short-flick range.
 export const SWIPE_DISMISS_THRESHOLD_PX = 56
 
+// Horizontal distance (px) from the pointerdown origin at which the swipe
+// gesture engages, measured cumulatively across moves in either direction.
+// Sits above the 2 to 3px band a drifting touch tap jitters, so jittered
+// taps stay taps whose clicks land on their real targets, and is small
+// against the 56px dismiss threshold.
+export const ENGAGE_SLOP_PX = 8
+
 // =============================================================================
 // DIFFICULTIES & TIERS
 // =============================================================================
